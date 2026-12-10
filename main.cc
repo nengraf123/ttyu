@@ -39,6 +39,7 @@ void Close() {
   std::cout << "\033[?25h" << std::flush; // вернуть курсор перед выходом
 }
 
+// Получение ширины,высоты и перемножение этого в переменной
 int terminalWidth  = NsystemInt("tput cols");
 int terminalHeight = NsystemInt("tput lines");
 std::string sum(terminalWidth * terminalHeight, ' ');
@@ -46,31 +47,34 @@ std::string sum(terminalWidth * terminalHeight, ' ');
 int main () {
   Init();
 
-  c << "Загрузка системы..." << f
-
+  c << "Загрузка системы...\n" << f
+  c << "Подключение к сети TOR: " << f
   str Ip = Nsystem( 
     "curl -s --proxy socks5h://127.0.0.1:9050 "
     "https://check.torproject.org/api/ip | jq -r '.IP'"
   );
+  c << "\033[32mПОДКЛЮЧЕННО\n" << END << f
+  c << "\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n" << f
+  c << "Нажмите любую клавишу для продолжения" << f char key = getchar();
+
+  
 
   while (true) {
+    // Получение ширины,высоты и перемножение этого в переменной
     terminalWidth  = NsystemInt("tput cols");
     terminalHeight = NsystemInt("tput lines");
     str sum(terminalWidth * terminalHeight, ' ');
-
-  // ставим курсор в начало экрана
+    // ставим курсор в начало экрана
     std::cout << "\033[H" << std::flush;
-  // очищяем терминал
+    // очищяем терминал
     std::cout << /*"\033[48;5;136m" <<*/ sum << END << std::flush;
+    CLEAR
 
 
-    std::cout << "\033[H" << std::flush;
-    // std::cout << "\033[" << terminalWidth - Ip.size() << "C" << std::flush;
 
-    int spaces = terminalWidth - static_cast<int>(Ip.size());
-    if (spaces > 0)
-        std::cout << "\033[" << spaces << "C";
-    std::cout << Ip << std::flush;
+    // Показ tor ip
+    std::cout << "\033[" << terminalWidth - static_cast<int>(Ip.size()) << "C"
+      << "\033[33m" << Ip << END << std::flush;
 
     
 
@@ -83,13 +87,12 @@ int main () {
     if (key == 'q') break;
     // Попытка перезагрузки
     if (key == 'r'){
-      system("pkill curl");
       Ip = Nsystem( 
           "curl -s --proxy socks5h://127.0.0.1:9050 "
           "https://check.torproject.org/api/ip | jq -r '.IP'"
       );
     };
-  }
+  } 
 
 
   Close();
