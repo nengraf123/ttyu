@@ -6,6 +6,8 @@
 #include <cmath>
 #include <thread>
 #include <sys/ioctl.h>
+#include <poll.h>
+#include <cstdio>
 
 // для асинхрона c запросами
 #include <curl/curl.h>
@@ -71,9 +73,18 @@ public:
       frag(sum, rc1, rc2, ra1, ra2);
 
 
+
       CLEAR // ставим курсор в начало экрана
       std::cout << /*"\033[48;5;136m" <<*/ sum << END << std::flush; // очищяем терминал
 
+      if (mouseVisible_ &&
+          mousePx_ >= 0 && mousePx_ < terminalWidth &&
+          mousePy_ >= 0 && mousePy_ < terminalHeight * 2) {
+        const int mouseCellY = mousePy_ / 2;
+        std::cout << "\033[" << (mouseCellY + 1) << ';' << (mousePx_ + 1) << 'H'
+                  << "\033[92m" << ((mousePy_ & 1) ? "▄" : "▀")
+                  << END << std::flush;
+      }
 
 
 
@@ -98,9 +109,22 @@ public:
 
       // 60 FPS
       auto elapsed = std::chrono::steady_clock::now() - frameStart;
-      if (elapsed < std::chrono::milliseconds(16)) {
-          std::this_thread::sleep_for(std::chrono::milliseconds(16) - elapsed);
+      auto remain = std::chrono::milliseconds(16) -
+                    std::chrono::duration_cast<std::chrono::milliseconds>(elapsed);
+
+      int timeout = remain.count() > 0 ? static_cast<int>(remain.count()) : 0;
+
+      pollfd pfd{};
+      pfd.fd = STDIN_FILENO;
+      pfd.events = POLLIN;
+
+      if (poll(&pfd, 1, timeout) > 0 && (pfd.revents & POLLIN)) {
+          char buf[256];
+          ssize_t n = ::read(STDIN_FILENO, buf, sizeof(buf));
+          if (n > 0) parseInput(buf, static_cast<std::size_t>(n));
       }
+
+      if (quit_) break;
     }
     ttyu::Close();
   }
@@ -117,6 +141,92 @@ private:
 
     rx = static_cast<int>(std::lround(cx + dx * cosA - dy * sinA));
     ry = static_cast<int>(std::lround(cy + dx * sinA + dy * cosA));
+  }
+  void parseInput(const char* data, std::size_t len) {
+    input_.append(data, len);
+
+    while (!input_.empty()) {
+        if (input_[0] != '\033') {
+            if (input_[0] == 'q') quit_ = true;
+            input_.erase(0, 1);
+            continue;
+        }
+
+        if (input_.size() < 3) return;
+
+        if (input_[1] != '[') {
+            input_.erase(0, 1);
+            continue;
+        }
+
+        if (input_[2] == '6' && input_.size() >= 4 && input_[3] == ';') {
+            std::size_t end = input_.find('t', 2);
+            if (end == str::npos) return;
+
+            int code = 0, h = 0, w = 0;
+            if (std::sscanf(input_.c_str() + 2, "%d;%d;%dt",
+                            &code, &h, &w) == 3 &&
+                code == 6 && h > 0 && w > 0) {
+                cellPixelHeight_ = h;
+                cellPixelWidth_ = w;
+            }
+
+            input_.erase(0, end + 1);
+            continue;
+        }
+
+        if (input_[2] != '<') {
+            std::size_t end = 2;
+            while (end < input_.size() &&
+                   !(input_[end] >= '@' && input_[end] <= '~')) {
+                ++end;
+            }
+            if (end >= input_.size()) return;
+            input_.erase(0, end + 1);
+            continue;
+        }
+
+        std::size_t end = input_.find_first_of("Mm", 3);
+        if (end == str::npos) return;
+
+        int b = 0, x = 0, y = 0;
+        char fin = 0;
+
+        if (std::sscanf(input_.c_str() + 3, "%d;%d;%d%c",
+                        &b, &x, &y, &fin) == 4) {
+        mouseVisible_ = true;
+
+        if (cellPixelWidth_ > 0 && cellPixelHeight_ > 0) {
+            const int pixelX = x - 1;
+            const int pixelY = y - 1;
+
+            const int cellY = pixelY / cellPixelHeight_;
+            const int insideY = pixelY % cellPixelHeight_;
+
+            mousePx_ = pixelX / cellPixelWidth_;
+            mousePy_ = cellY * 2 + (insideY * 2 >= cellPixelHeight_ ? 1 : 0);
+
+            mouseX_ = mousePx_;
+            mouseY_ = cellY;
+        } else {
+            mouseX_ = x - 1;
+            mouseY_ = y - 1;
+            mousePx_ = mouseX_;
+            mousePy_ = mouseY_ * 2;
+        }
+
+            const int button = b & 3;
+            const bool wheel = (b & 64) != 0;
+
+            if (fin == 'm' && button == 0) {
+                mouseDown_ = false;
+            } else if (fin == 'M' && button == 0 && !wheel) {
+                mouseDown_ = true;
+            }
+        }
+
+        input_.erase(0, end + 1);
+    }
   }
 
   str background() {
@@ -147,17 +257,41 @@ private:
 
   void Init() {
     offCannonicalMod(); // убираем возможность печатать и тд, и даем возможность это обрабатывать
-    std::cout << "\033[?25l" << std::flush; // убираем видимость курсора
+    std::cout << "\033[?25l"    // убираем видимость курсора
+              << "\033[?1000h"  // нажатия/отпускания
+              << "\033[?1002h"  // движение с зажатой кнопкой
+              << "\033[?1003h"  // движение в любом случае
+              << "\033[?1006h"  // SGR encoding
+              << "\033[?1016h"  // пиксельные координаты мыши
+              << "\033[16t"     // запрос размера клетки в пикселях
+              << std::flush;
   }
 
   void Close() {
-    std::cout << "\033[?25h" << std::flush; // вернуть курсор перед выходом
+    std::cout << "\033[?1016l"
+              << "\033[?1006l"
+              << "\033[?1003l"
+              << "\033[?1002l"
+              << "\033[?1000l"
+              << "\033[?25h"
+              << std::flush;
   }
 
   int terminalWidth  = NsystemInt("tput cols");
   int terminalHeight = NsystemInt("tput lines");
   // std::string full = std::string(static_cast<std::size_t>(terminalWidth * terminalHeight), ' ');
   int x=0, y=0;
+
+  int mouseX_ = -1;
+  int mouseY_ = -1;
+  bool mouseVisible_ = false;
+  bool mouseDown_ = false;
+  bool quit_ = false;
+  str input_;
+  int mousePx_ = -1;
+  int mousePy_ = -1;
+  int cellPixelWidth_ = 0;
+  int cellPixelHeight_ = 0;
 };
 
 int main() {
