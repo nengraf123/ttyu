@@ -14,5 +14,4 @@ tg:
 	cmake --build build
 	kitty -e --class float ./build/tg-client
 
-all: tg
-
+all: main
