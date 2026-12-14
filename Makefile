@@ -1,9 +1,10 @@
 .DEFAULT_GOAL := all
 .PHONY: all tg
 
-com :=
+com :=  -Oz -flto -ffunction-sections -fdata-sections -fvisibility=hidden -s -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none
+cc := cc/main.cc cc/moe.cc cc/loop.cc
 main:
-	g++ main.cc $(com)
+	clang++ $(cc) $(com) -o a.out
 	kitty -e --class float ./a.out
 
 tg:

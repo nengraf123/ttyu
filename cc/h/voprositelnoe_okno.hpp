@@ -1,5 +1,8 @@
+#pragma once
+
 #include <iostream>
-void voprositelnoe_okno(int shirina_terminala, int visota_terminala) {
+
+inline void voprositelnoe_okno(int shirina_terminala, int visota_terminala) {
   int a = shirina_terminala /2;
   int b = visota_terminala/2;
   a = a - 10;
